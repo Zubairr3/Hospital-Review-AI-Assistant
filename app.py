@@ -1,189 +1,151 @@
 import gradio as gr
-import spaces
-import re
-import random
+
 from Rag_Char import HospitalReviewBot
+
 
 bot = HospitalReviewBot()
 
-@spaces.GPU
-def dummy_gpu_pass():
-    pass
+
+def selected_hospital(value):
+    return None if not value or value == "All hospitals" else value
+
+
+def render_insights(hospital):
+    insights = bot.aspect_insights(selected_hospital(hospital))
+    if not insights:
+        return "No review insights are available for this selection."
+    lines = [
+        "| Aspect | Reviews | Heuristic sentiment | Example evidence IDs |",
+        "|---|---:|---|---|",
+    ]
+    lines.extend(
+        f"| {item['aspect']} | {item['count']} | {item['sentiment']} | "
+        f"{', '.join(f'`{review_id}`' for review_id in item['review_ids'])} |"
+        for item in insights
+    )
+    return "\n".join(lines)
+
 
 def update_user_message(user_message, history):
-    if history is None:
-        history = []
-    
+    history = history or []
     if not user_message or not str(user_message).strip():
         return user_message, history
-    
     history.append({"role": "user", "content": str(user_message).strip()})
     return "", history
 
-def generate_bot_response(history):
+
+def generate_bot_response(history, hospital):
     if not history or history[-1]["role"] != "user":
         return history
-    
-    user_message = str(history[-1]["content"])
-    clean_msg = re.sub(r'[^\w\s]', '', user_message.strip().lower())
-    
-    greetings = ["hi", "hello", "hey", "greetings", "good morning", "good afternoon", "good evening"]
-    farewells = ["bye", "goodbye", "thanks", "thank you", "ok", "okay", "good", "great", "awesome", "perfect", "thankyou"]
-    
-    if clean_msg in greetings or (len(clean_msg.split()) <= 2 and any(g in clean_msg for g in greetings)):
-        bot_reply = random.choice([
-            "👋 Hello! I am the Hospital Review Assistant. Ask me anything about the hospital's wait times, staff quality, or cleanliness.",
-            "Hi there! How can I help you analyze the hospital reviews today?",
-            "Greetings! Ready to search through the patient feedback. What would you like to know?"
-        ])
-    elif clean_msg in farewells or (len(clean_msg.split()) <= 3 and any(f in clean_msg for f in farewells)):
-        bot_reply = random.choice([
-            "You're welcome! 😊 Have a great day!",
-            "Happy to help! Let me know if you need anything else.",
-            "Anytime! I'm here if you have more questions.",
-            "Glad I could assist! Have a wonderful day!"
-        ])
-    else:
-        bot_reply = bot.get_response(user_message)
-    
-    history.append({"role": "assistant", "content": bot_reply})
+    query = str(history[-1]["content"])
+    history.append({
+        "role": "assistant",
+        "content": bot.get_response(query, hospital=selected_hospital(hospital)),
+    })
     return history
 
-# -----------------------------------------------------
-# UI Polish & Safe CSS
-# -----------------------------------------------------
+
 custom_css = """
 .gradio-container {
-    max-width: 950px !important;
+    max-width: 1080px !important;
     margin: auto !important;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
 }
-
-.header-title {
-    color: #FFFFFF !important;
-}
-.header-subtitle {
-    color: #94A3B8 !important;
-}
-
-.message-wrap.generating {
-    opacity: 1 !important;
-}
-
-/* FIX: Interactive Example Button Styling (Using ID instead of Class) */
-#quick-prompts button {
-    border: 1px solid #334155 !important;
-    border-radius: 8px !important;
-    background-color: transparent !important;
-    transition: all 0.2s ease-in-out !important;
-}
-#quick-prompts button:hover {
-    background-color: rgba(255, 255, 255, 0.05) !important;
-    border-color: #64748B !important;
-}
-
-/* Muted Footer Badge Styling */
+.header-subtitle { color: #94A3B8 !important; }
 .footer-badge {
-    text-align: center;
-    color: #64748B;
-    font-size: 0.85rem;
-    margin-top: 24px;
-    padding-top: 16px;
-    border-top: 1px solid #334155;
-    background: transparent !important;
+    text-align: center; color: #64748B; font-size: 0.85rem;
+    margin-top: 24px; padding-top: 16px; border-top: 1px solid #334155;
 }
 """
 
-theme = gr.themes.Soft(
-    primary_hue="sky",
-    neutral_hue="slate"
-)
-
-with gr.Blocks(css=custom_css, theme=theme, title="Hospital Review Assistant") as demo:
-    
-    gr.HTML("""
-        <div style="padding-top: 15px; padding-bottom: 10px;">
-            <h1 class="header-title" style="font-size: 1.8rem; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 10px;">
-                🏥 Hospital Review Assistant
-            </h1>
-            <p class="header-subtitle" style="font-size: 1rem; margin-top: 5px;">
-                Summarizing actual patient feedback on wait times, care quality, and facility ratings.
-            </p>
-        </div>
-    """)
-    
-    with gr.Accordion("💡 How does this AI work? (Behind the scenes)", open=False):
-        gr.Markdown("""
-        Think of this assistant as a **smart search engine** for hospital feedback. 
-        
-        Instead of making a human read through thousands of comments manually, this AI does it instantly:
-        1. **You ask a question** (e.g., "Are the nurses friendly?").
-        2. **The AI scans** a secure database of over 1,000 real patient reviews.
-        3. **It gathers the facts** and summarizes only what the patients actually said.
-        
-        *This ensures you get honest, fact-based answers based on real patient experiences, without the AI making anything up.*
-        """)
-
-    chat_history = gr.Chatbot(
-        value=[{"role": "assistant", "content": "👋 Hello! I am the Hospital Review Assistant. Ask me anything about the hospital's wait times, staff quality, or cleanliness."}],
-        type="messages", 
-        show_label=False,
-        avatar_images=(None, None),
-        height=380,
-        autoscroll=True
+with gr.Blocks(
+    css=custom_css,
+    theme=gr.themes.Soft(primary_hue="sky", neutral_hue="slate"),
+    title="Hospital Review Intelligence",
+) as demo:
+    gr.Markdown(
+        "# 🏥 Hospital Review Intelligence\n"
+        "Evidence-grounded summaries of patient feedback—not medical advice."
     )
-    
-    gr.HTML("<p style='font-size: 0.85rem; color: #64748B; margin-bottom: 4px;'>💡 <b>Tip:</b> Click an example below, or copy a <i>Related Question</i> from the chat.</p>")
-    
-    with gr.Row():
-        user_input = gr.Textbox(
-            placeholder="Type a keyword (e.g. 'wait') or question here...",
-            show_label=False,
-            container=False, 
-            scale=8
+    with gr.Accordion("How this works and what it cannot do", open=False):
+        gr.Markdown(
+            "Reviews are loaded from the local CSV. TF-IDF and cosine similarity retrieve "
+            "matching review text; Gemini can summarize that evidence when `GOOGLE_API_KEY` "
+            "is configured. Every answer includes review IDs and source text. Topic sentiment "
+            "is a small keyword heuristic for demonstration, not a validated sentiment model. "
+            "The app does not make clinical recommendations."
         )
-        send_btn = gr.Button("Send", variant="primary", scale=2)
 
-    # FIX: Changed 'elem_classes' to 'elem_id' to satisfy Gradio's internal rules
-    gr.Examples(
-        examples=[
-            "What do patients say about emergency room wait times?",
-            "Summarize overall feedback on doctor communication.",
-            "List common complaints regarding billing."
-        ],
-        inputs=user_input,
-        label="⚡ Quick Prompts",
-        elem_id="quick-prompts"
+    hospital_choices = ["All hospitals", *bot.hospital_names]
+    with gr.Row():
+        hospital_filter = gr.Dropdown(
+            choices=hospital_choices,
+            value="All hospitals",
+            label="Hospital filter",
+        )
+        gr.Markdown(
+            f"**{len(bot.reviews):,} reviews indexed**  \n"
+            f"**AI synthesis:** {'Available' if bot.llm else 'Not configured'}"
+        )
+
+    with gr.Tab("Ask the review assistant"):
+        chat_history = gr.Chatbot(
+            value=[{
+                "role": "assistant",
+                "content": "Ask about wait times, communication, staff, facilities, or billing. "
+                           "I’ll show the matching review evidence.",
+            }],
+            type="messages",
+            show_label=False,
+            height=420,
+            autoscroll=True,
+        )
+        with gr.Row():
+            user_input = gr.Textbox(
+                placeholder="Ask a question about patient feedback...",
+                show_label=False,
+                container=False,
+                scale=8,
+            )
+            send_btn = gr.Button("Analyze", variant="primary", scale=2)
+        gr.Examples(
+            examples=[
+                "What do patients say about wait times?",
+                "Summarize feedback about communication.",
+                "What complaints mention billing?",
+            ],
+            inputs=user_input,
+            label="Example questions",
+        )
+        for trigger in (send_btn.click, user_input.submit):
+            trigger(
+                fn=update_user_message,
+                inputs=[user_input, chat_history],
+                outputs=[user_input, chat_history],
+                queue=False,
+            ).then(
+                fn=generate_bot_response,
+                inputs=[chat_history, hospital_filter],
+                outputs=[chat_history],
+            )
+
+    with gr.Tab("Topic overview"):
+        gr.Markdown(
+            "Counts and sentiment are computed with keyword rules. They are exploratory "
+            "signals; inspect the cited review IDs before drawing conclusions."
+        )
+        insight_table = gr.Markdown(render_insights("All hospitals"))
+        hospital_filter.change(
+            fn=render_insights,
+            inputs=[hospital_filter],
+            outputs=[insight_table],
+        )
+
+    gr.Markdown(
+        "---\nPortfolio project • Python · scikit-learn · LangChain · Gemini · Gradio\n\n"
+        "Use only for review analysis. Do not enter identifying or sensitive patient information."
     )
 
-    gr.HTML("""
-        <div class="footer-badge">
-            AI Portfolio Project • Built with Python, Gradio & Generative AI
-        </div>
-    """)
-
-    # Click Handlers
-    send_btn.click(
-        fn=update_user_message, 
-        inputs=[user_input, chat_history], 
-        outputs=[user_input, chat_history],
-        queue=False 
-    ).then(
-        fn=generate_bot_response, 
-        inputs=[chat_history], 
-        outputs=[chat_history]
-    )
-    
-    user_input.submit(
-        fn=update_user_message, 
-        inputs=[user_input, chat_history], 
-        outputs=[user_input, chat_history],
-        queue=False 
-    ).then(
-        fn=generate_bot_response, 
-        inputs=[chat_history], 
-        outputs=[chat_history]
-    )
 
 if __name__ == "__main__":
     demo.launch()

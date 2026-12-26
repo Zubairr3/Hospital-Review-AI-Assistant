@@ -1,60 +1,78 @@
+# Hospital Review Intelligence
 
+An evidence-first RAG portfolio application for exploring patient feedback. Ask a question, optionally filter to a hospital, and receive a concise Gemini summary alongside the retrieved review IDs and source text. A topic overview shows exploratory counts and rule-based sentiment for common operational areas.
 
-# 🏥 Hospital Review Assistant: AI-Powered Patient Feedback Analysis
+> **Scope:** This is a portfolio demonstration for analyzing review text. It is not a clinical decision-support system, does not provide medical advice, and its keyword sentiment labels are not validated.
 
-![Python](https://img.shields.io/badge/Python-3.10-blue?logo=python&logoColor=white)
-![LangChain](https://img.shields.io/badge/LangChain-Enabled-green?logo=langchain&logoColor=white)
-![Gemini](https://img.shields.io/badge/Google_Gemini-3.6_Flash-orange?logo=google&logoColor=white)
-![Gradio](https://img.shields.io/badge/Gradio-5.1.0-ff69b4?logo=gradio&logoColor=white)
-![Scikit-Learn](https://img.shields.io/badge/Scikit_Learn-TF--IDF-blue?logo=scikitlearn&logoColor=white)
-![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-success?logo=githubactions)
+## Features
 
-An end-to-end, lightweight Retrieval-Augmented Generation (RAG) application that analyzes raw hospital patient reviews. It synthesizes unstructured feedback into actionable, bulleted insights for hospital administration regarding wait times, medical care, and facility cleanliness.
+- **Evidence-grounded chat:** TF-IDF and cosine similarity find relevant reviews. The answer displays review IDs, text, and retrieval scores so users can inspect the source.
+- **Abstention on weak matches:** Queries below a small similarity threshold do not get sent to Gemini as if relevant.
+- **Hospital filter:** Restrict both retrieval and topic overview to one hospital.
+- **Topic overview:** Counts reviews mentioning wait times, communication, staff/care, cleanliness/facilities, and billing; shows an explicitly heuristic sentiment label and example IDs.
+- **Graceful no-key mode:** Retrieval, evidence, and topic insights work without `GOOGLE_API_KEY`; generated summaries are disabled and the UI says so.
+- **Privacy-conscious context:** The CSV's patient and physician name columns are not included in model context or shown in the UI. Review text itself may still contain identifying details; use appropriately authorized, de-identified data.
 
-## 🚀 Live Demo
-**[View Live App on Hugging Face](https://huggingface.co/spaces/MdZubair3/Hospital-Review-Bot)**
+## Architecture
 
-***
+```text
+reviews.csv
+   │ CSV reader (review text, review ID, hospital only)
+   ├── TF-IDF vectorization → cosine-similarity retrieval → relevance threshold
+   │                                                        ├── evidence citations
+   │                                                        └── Gemini + LangChain summary
+   └── keyword aspect matching → exploratory counts/sentiment
+                                      │
+                               Gradio interface
+```
 
-## 🧠 Architecture: How It Works
+Retrieval is lexical, not embedding-based semantic search. It is intentionally lightweight and in-memory for a static CSV. The topic sentiment classifier counts a small set of positive/negative words and is not a trained or validated model; mixed results are possible. The CSV has no date field, so this application does not claim to analyze trends over time.
 
-This project intentionally bypasses heavy vector databases in favor of a lightning-fast, in-memory sparse retrieval system perfectly suited for static dataset analysis. 
+## Run locally
 
-Here is the step-by-step data flow:
+1. Install Python 3.10 or newer and dependencies:
 
-1. **Data Ingestion:** Raw patient feedback is loaded from a local `reviews.csv` file directly into server RAM using **Pandas**.
-2. **Text Vectorization:** **Scikit-Learn's `TfidfVectorizer`** converts the unstructured text into a sparse TF-IDF matrix, weighing keyword importance (e.g., "wait", "cleanliness", "staff").
-3. **Semantic Retrieval:** When a user asks a question, the query is vectorized, and **Cosine Similarity** calculates the mathematical distance against the dataset, instantly retrieving the Top-K most relevant reviews.
-4. **LLM Orchestration:** **LangChain** structures the retrieved context alongside the user's query into a strict prompt template. 
-5. **Generative Synthesis:** The prompt is sent to the **Google Gemini (3.6 Flash)** model, which is strictly instructed to prevent hallucinations, summarize the data into 2-3 bullet points, and generate predictive follow-up questions.
-6. **Frontend Delivery:** A custom-styled, clinical light-mode **Gradio** web interface receives the parsed output and delivers it to the user via an asynchronous, snappy chat UI.
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate  # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
 
-***
+2. For generated summaries, configure a Google Gemini API key:
 
-## 🛠️ Tech Stack & Tools
+   ```bash
+   export GOOGLE_API_KEY="your-api-key"  # PowerShell: $env:GOOGLE_API_KEY="your-api-key"
+   ```
 
-* **Core Language:** Python
-* **LLM Provider:** Google Gemini API (`gemini-3.6-flash`)
-* **AI Orchestration:** LangChain
-* **Data Science & Retrieval:** Scikit-Learn (TF-IDF, Cosine Similarity), Pandas
-* **Frontend UI:** Gradio (with custom CSS for a premium SaaS aesthetic)
-* **CI/CD:** GitHub Actions (Automated Pytest pipelines)
-* **Deployment:** Hugging Face Spaces (Dockerized)
+   Without a key, the app still provides retrieval evidence and topic insights.
 
-***
+3. Start the web app from the repository root:
 
-## ✨ Key Features
+   ```bash
+   python app.py
+   ```
 
-* **Serverless RAG Pipeline:** Achieves high-accuracy information retrieval without the overhead of external database connections.
-* **Strict Prompt Engineering:** The LLM is restricted from generating long paragraphs or hallucinating data outside the provided CSV context.
-* **Smart UI Routing:** Implements custom queue management in Gradio for instant UI updates, providing a snappy, responsive user experience.
-* **Premium Clinical UI:** Features a custom ocean-teal CSS theme with locked resizing, tailored scrollbars, and tactile buttons.
-* **Automated CI/CD Testing:** Integrated with GitHub Actions to run environment tests on every push.
+   Keeping the working directory at the repository root ensures `reviews.csv` is found.
 
-***
+## Tests
 
-## 🌐 Try It Live
+```bash
+pip install pytest
+pytest -q
+```
 
-Skip the local setup and interact with the deployed application directly in your browser!
+Tests exercise relevant evidence retrieval, hospital filtering, low-relevance abstention, topic counts, no-key behavior, and invalid/missing data. They do not make live Gemini requests.
 
-👉 **[Launch the Hospital Review Assistant on Hugging Face](https://huggingface.co/spaces/MdZubair3/Hospital-Review-Bot)**
+## Data format
+
+`reviews.csv` must contain a `review` column. Optional columns are `review_id` and `hospital_name`; if IDs are absent, row numbers are used. Other columns are ignored. Do not commit real identifiable patient data or secrets. If using real feedback, follow applicable consent, privacy, retention, and access-control requirements before deployment.
+
+## Interview-ready summary
+
+> “I built a review-analysis assistant using a lightweight RAG pipeline. It loads reviews from CSV, retrieves relevant records with TF-IDF and cosine similarity, and optionally uses Gemini through LangChain to synthesize a short answer. Each response includes the evidence IDs and excerpts, and low-relevance queries abstain. I also added hospital filtering and exploratory topic-level summaries. The sentiment is deliberately described as a keyword heuristic rather than a validated model. The interface runs in Gradio, and tests cover retrieval, filtering, missing configuration, and data errors.”
+
+For the longer explanation and likely interview questions, see [`INTERVIEW_GUIDE.md`](INTERVIEW_GUIDE.md).
+
+## Deployment
+
+The app can be deployed on Hugging Face Spaces or another Python host. Configure `GOOGLE_API_KEY` in the host's secret settings if summaries are desired; do not put API keys in source code. Verify the deployment's Python version, installed dependencies, dataset access, and data-handling policy before sharing it.
